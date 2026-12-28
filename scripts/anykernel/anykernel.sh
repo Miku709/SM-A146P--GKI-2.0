@@ -3,7 +3,7 @@
 
 ### AnyKernel3 — MAJESTY Custom Kernel
 ### Samsung Galaxy A14 5G (SM-A146P / SM-A146U)
-### GKI 2.0 — Android 15 / Kernel 6.6-127
+### GKI 2.0 — Android 15 / Kernel 6.6
 ### Based on osm0sis @ XDA Developers
 
 ### AnyKernel setup

@@ -6,9 +6,6 @@ kernel_source_expected_version() {
         6.6.89)
             printf '%s\n' '6.6.89'
             ;;
-        6.6.127)
-            printf '%s\n' '6.6.127'
-            ;;
         *)
             printf 'Unsupported kernel source: %s\n' "$1" >&2
             return 1
@@ -18,7 +15,7 @@ kernel_source_expected_version() {
 
 kernel_source_localversion() {
     case "$1" in
-        6.6.89|6.6.127)
+        6.6.89)
             printf '%s\n' '-A146PXXSMEZK1-dirty-MAJESTY'
             ;;
         *)

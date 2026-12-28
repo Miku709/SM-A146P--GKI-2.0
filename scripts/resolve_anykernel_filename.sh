@@ -9,9 +9,6 @@ case "$KERNEL_RELEASE" in
     6.6.89-A146PXXSMEZK1-dirty-MAJESTY)
         KERNEL_VERSION="6.6.89"
         ;;
-    6.6.127-A146PXXSMEZK1-dirty-MAJESTY)
-        KERNEL_VERSION="6.6.127"
-        ;;
     *)
         printf 'Unexpected kernel release: %s\n' "$KERNEL_RELEASE" >&2
         exit 1

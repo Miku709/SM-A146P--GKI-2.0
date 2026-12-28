@@ -27,18 +27,7 @@ grep -q '^# CONFIG_IP_NF_TARGET_TTL is not set$' "$TMP_DIR/default.config"
 ! grep -q '^CONFIG_IP_SET_HASH_IP=y$' "$TMP_DIR/default.config"
 grep -q '^# CONFIG_NOMOUNT is not set$' "$TMP_DIR/default.config"
 
-run_generator "$TMP_DIR/kleaf.config" \
-    KERNEL_SOURCE=6.6.127 KSU=next LTO_MODE=default \
-    MEMORY_PROFILE=default STORAGE_PROFILE=default NETWORK_PROFILE=default \
-    DEBUGGING_PROFILE=default FEATURE_SUSFS=true FEATURE_DROIDSPACES=false \
-    FEATURE_NOMOUNT=false \
-    FEATURE_IPV6_NAT_IPSET=false FEATURE_TTL=false
-
-grep -q '^CONFIG_ZRAM=y$' "$TMP_DIR/kleaf.config"
-grep -q '^CONFIG_ZSMALLOC=y$' "$TMP_DIR/kleaf.config"
-grep -q '^CONFIG_ZRAM_WRITEBACK=y$' "$TMP_DIR/kleaf.config"
-
-cat > "$TMP_DIR/kleaf-final.config" <<'CONFIG'
+cat > "$TMP_DIR/final.config" <<'CONFIG'
 CONFIG_ZRAM=y
 CONFIG_ZSMALLOC=y
 CONFIG_ZRAM_WRITEBACK=y
@@ -48,10 +37,8 @@ CONFIG_ZRAM_WRITEBACK=y
 # CONFIG_NETFILTER_XT_TARGET_HL is not set
 # CONFIG_NOMOUNT is not set
 CONFIG
-KERNEL_SOURCE=6.6.127 \
-    bash "$ROOT/scripts/verify_optional_features_config.sh" "$TMP_DIR/kleaf-final.config"
 KERNEL_SOURCE=6.6.89 \
-    bash "$ROOT/scripts/verify_optional_features_config.sh" "$TMP_DIR/kleaf-final.config"
+    bash "$ROOT/scripts/verify_optional_features_config.sh" "$TMP_DIR/final.config"
 
 cat > "$TMP_DIR/module-zram.config" <<'CONFIG'
 CONFIG_ZRAM=m
@@ -63,14 +50,12 @@ CONFIG_ZRAM_WRITEBACK=y
 # CONFIG_NETFILTER_XT_TARGET_HL is not set
 # CONFIG_NOMOUNT is not set
 CONFIG
-for source in 6.6.89 6.6.127; do
-    if KERNEL_SOURCE="$source" \
-        bash "$ROOT/scripts/verify_optional_features_config.sh" \
-            "$TMP_DIR/module-zram.config" 2>/dev/null; then
-        echo "Expected $source module-mode ZRAM config to fail verification" >&2
-        exit 1
-    fi
-done
+if KERNEL_SOURCE=6.6.89 \
+    bash "$ROOT/scripts/verify_optional_features_config.sh" \
+        "$TMP_DIR/module-zram.config" 2>/dev/null; then
+    echo "Expected module-mode ZRAM config to fail verification" >&2
+    exit 1
+fi
 
 run_generator "$TMP_DIR/expanded.config" \
     KSU=sukisu LTO_MODE=thin MEMORY_PROFILE=expanded \

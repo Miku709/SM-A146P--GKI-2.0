@@ -25,7 +25,7 @@ die() {
 
 [[ "$MANAGER" =~ ^(next|finasu|sukisu|kazesu|bakasu)$ ]] ||
     die "unsupported root manager: $MANAGER"
-[[ "$KERNEL_SOURCE" =~ ^6\.6\.(89|127)$ ]] ||
+[[ "$KERNEL_SOURCE" == "6.6.89" ]] ||
     die "unsupported kernel source: $KERNEL_SOURCE"
 [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
     die "invalid kernel source commit: $KERNEL_COMMIT"

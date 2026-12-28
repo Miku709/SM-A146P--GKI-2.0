@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       kernel_source:
-        description: "Select the kernel source and matching build system"
+        description: "Kernel source"
         type: choice
-        options: ["6.6.89", "6.6.127", "Both"]
+        options: ["6.6.89"]
         default: "6.6.89"
         required: true
 
@@ -140,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kernel_source: ${{ fromJSON(inputs.config_only && '["6.6.89","6.6.127"]' || inputs.kernel_source == 'Both' && '["6.6.89","6.6.127"]' || format('["{0}"]', inputs.kernel_source || '6.6.89')) }}
+        kernel_source: ["6.6.89"]
         ksu: ${{ fromJSON(inputs.ksu == 'all' && '["next","finasu","sukisu","kazesu","bakasu"]' || inputs.ksu == 'ksun' && '["next"]' || format('["{0}"]', inputs.ksu || 'next')) }}
 
     runs-on: ubuntu-24.04
@@ -203,23 +203,6 @@ jobs:
           echo "AOSP Clang cache hit: ${{ steps.clang-cache.outputs.cache-hit || 'false' }}"
           du -sh "$HOME/clang" 2>/dev/null || true
 
-      - name: Clone Samsung 6.6.127 source
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        id: samsung-source
-        run: |
-          set -euo pipefail
-          stage_started=$(date +%s)
-          git clone --depth=1 \
-            https://github.com/MAJESTY-alt/samsung_a146u_kernel_source.git \
-            out/samsung_a146u_kernel_source
-          test -s out/samsung_a146u_kernel_source/kernel-6.6/Makefile
-          grep -q '^VERSION = 6$' out/samsung_a146u_kernel_source/kernel-6.6/Makefile
-          grep -q '^PATCHLEVEL = 6$' out/samsung_a146u_kernel_source/kernel-6.6/Makefile
-          grep -q '^SUBLEVEL = 127$' out/samsung_a146u_kernel_source/kernel-6.6/Makefile
-          test -f out/samsung_a146u_kernel_source/kernel/kernel_device_modules-6.6/build.sh
-          test -f out/samsung_a146u_kernel_source/kernel/WORKSPACE
-          bash scripts/record_build_stage.sh "Source preparation" "$(($(date +%s) - stage_started))"
-
       - name: Record source identity and build cache key
         id: cache-key
         env:
@@ -241,16 +224,10 @@ jobs:
           FINASU_REF: ${{ inputs.finasu_ref }}
           KAZESU_REF: ${{ inputs.kazesu_ref }}
           BAKASU_REF: ${{ inputs.bakasu_ref }}
-          BUILD_INPUTS_HASH: ${{ hashFiles('scripts/configs/**', 'scripts/patches/**', 'scripts/susfs/**', 'scripts/generate_optional_features_config.sh', 'scripts/build_ksu.sh', 'scripts/build_samsung_kleaf.sh', 'kernel-6.6/arch/arm64/configs/gki_defconfig', '.github/workflows/build-kernel.yml') }}
-          KLEAF_TOOLS_HASH: ${{ hashFiles('.github/workflows/build-kernel.yml') }}
+          BUILD_INPUTS_HASH: ${{ hashFiles('scripts/configs/**', 'scripts/patches/**', 'scripts/susfs/**', 'scripts/generate_optional_features_config.sh', 'scripts/build_ksu.sh', 'kernel-6.6/arch/arm64/configs/gki_defconfig', '.github/workflows/build-kernel.yml') }}
         run: |
           set -euo pipefail
-          if [ "$KERNEL_SOURCE" = "6.6.127" ]; then
-            source_commit="$(git -C out/samsung_a146u_kernel_source rev-parse HEAD)"
-            echo "KLEAF_CACHE_RESTORE_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
-          else
-            source_commit="$(git -C kernel-6.6 rev-parse HEAD)"
-          fi
+          source_commit="$(git -C kernel-6.6 rev-parse HEAD)"
           echo "source_sha=$source_commit" >> "$GITHUB_OUTPUT"
           fingerprint="$(
             printf '%s\n' \
@@ -263,23 +240,7 @@ jobs:
               "$PERFORMANCE_PROFILE" | sha256sum | cut -d' ' -f1
           )"
           echo "build_key=majesty-build-${KERNEL_SOURCE}-${source_commit}-${fingerprint}" >> "$GITHUB_OUTPUT"
-          echo "tool_key=majesty-kleaf-tools-${source_commit}-${CLANG_REF}-${CLANG_VERSION}-${KLEAF_TOOLS_HASH}" >> "$GITHUB_OUTPUT"
-          echo "bazel_cas_key=majesty-bazel-cas-${KERNEL_SOURCE}-${CLANG_REF}-${CLANG_VERSION}-${KLEAF_TOOLS_HASH}-${source_commit}-${fingerprint}" >> "$GITHUB_OUTPUT"
-          echo "bazel_cas_restore_prefix=majesty-bazel-cas-${KERNEL_SOURCE}-${CLANG_REF}-${CLANG_VERSION}-${KLEAF_TOOLS_HASH}-" >> "$GITHUB_OUTPUT"
           echo "Source commit: $source_commit ($KERNEL_SOURCE)"
-
-      - name: Restore Samsung KLEAF dependency cache
-        id: kleaf-tools-cache
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            out/samsung_a146u_kernel_source/kernel/prebuilts
-            out/samsung_a146u_kernel_source/kernel/external
-            out/samsung_a146u_kernel_source/build/bazel_common_rules
-            out/samsung_a146u_kernel_source/external
-            out/kleaf-kernel-build
-          key: ${{ steps.cache-key.outputs.tool_key }}
 
       - name: Restore regular-kernel compiler cache
         id: regular-build-cache
@@ -289,280 +250,13 @@ jobs:
           path: out/ccache
           key: ${{ steps.cache-key.outputs.build_key }}
 
-      - name: Restore KLEAF build cache
-        id: kleaf-build-cache
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: out/samsung_a146u_kernel_source/out/target/product/a14xm/obj/KLEAF_OBJ/bazel
-          key: ${{ steps.cache-key.outputs.build_key }}
-
-      - name: Restore Bazel action cache
-        id: bazel-action-cache
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            out/bazel-disk-cache
-            out/bazel-repository-cache
-          key: ${{ steps.cache-key.outputs.bazel_cas_key }}
-          restore-keys: ${{ steps.cache-key.outputs.bazel_cas_restore_prefix }}
-
-      - name: Record 6.6.127 build-cache restore time
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        run: |
-          BUILD_TIMINGS_FILE="$GITHUB_WORKSPACE/out/logs/build-stages.tsv" \
-            bash scripts/record_build_stage.sh "Build-cache restore" \
-              "$(($(date +%s) - KLEAF_CACHE_RESTORE_STARTED_AT))"
-
-      - name: Prepare native Samsung KLEAF tools
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        run: |
-          set -euo pipefail
-          stage_started=$(date +%s)
-
-          SOURCE_ROOT="$GITHUB_WORKSPACE/out/samsung_a146u_kernel_source"
-          KERNEL_ROOT="$SOURCE_ROOT/kernel"
-
-          source "$GITHUB_WORKSPACE/scripts/fetch_kleaf_project.sh"
-
-          # This Kleaf source directly labels build-tools files; use the
-          # Android 15 release snapshot with compatible file visibility.
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/build-tools" \
-            https://android.googlesource.com/platform/prebuilts/build-tools \
-            d91d878ca61f179f08161888beab574aa38bcddd
-          # Samsung's hermetic-tools rule also depends on exported file labels
-          # from the pre-migration kernel build-tools package.
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/kernel-build-tools" \
-            https://android.googlesource.com/kernel/prebuilts/build-tools \
-            2d1afffbc5cb8b2f288fece6cfe8f770f0c8914d
-          # Kleaf's Bazel launcher expects this AOSP prebuilt at the
-          # kernel-build-tools path, but it is maintained in a separate repo.
-          BAZEL_REVISION=5c92123af5646d469fc53ef61994f5bca0306f66
-          BAZEL_NAME=bazel_nojdk-1e02f45c81bdf4ff68eb69e6ae834e56aeabcf5b-linux-x86_64
-          BAZEL_SOURCE_DIR="$KERNEL_ROOT/prebuilts/bazel/linux-x86_64"
-          BAZEL_SOURCE="$BAZEL_SOURCE_DIR/bazel"
-          BAZEL_BINARY="$BAZEL_SOURCE_DIR/$BAZEL_NAME"
-          BAZEL_LINK="$KERNEL_ROOT/prebuilts/kernel-build-tools/bazel/linux-x86_64/bazel"
-          if [[ ! -s "$BAZEL_BINARY" ]]; then
-            echo "Fetching the pinned AOSP Bazel executable"
-            mkdir -p "$BAZEL_SOURCE_DIR"
-            BAZEL_BASE64="$GITHUB_WORKSPACE/out/bazel-prebuilt.base64"
-            curl -fL --retry 5 --retry-delay 10 \
-              -o "$BAZEL_BASE64" \
-              "https://android.googlesource.com/platform/prebuilts/bazel/linux-x86_64/+/$BAZEL_REVISION/$BAZEL_NAME?format=TEXT"
-            base64 --decode "$BAZEL_BASE64" > "$BAZEL_BINARY"
-            rm "$BAZEL_BASE64"
-          fi
-          chmod 0755 "$BAZEL_BINARY"
-          if [[ ! -x "$BAZEL_SOURCE" ]]; then
-            ln -sfn "$BAZEL_NAME" "$BAZEL_SOURCE"
-          fi
-          mkdir -p "$(dirname "$BAZEL_LINK")"
-          ln -sfn ../../../../prebuilts/bazel/linux-x86_64/bazel "$BAZEL_LINK"
-          # Kleaf only needs the pinned metadata directory and compiler archive;
-          # avoid cloning the multi-gigabyte Clang source repository.
-          CLANG_ROOT="$KERNEL_ROOT/prebuilts/clang/host/linux-x86"
-          CLANG_METADATA_REVISION=921f6da692b1ffc96a0daa7e741373f0089d40b0
-          CLANG_METADATA="$CLANG_ROOT/kleaf/clang_toolchain_repository.bzl"
-          if [[ ! -f "$CLANG_METADATA" ]]; then
-            mkdir -p "$CLANG_ROOT/kleaf"
-            curl -fL --retry 5 --retry-delay 10 \
-              -o "$GITHUB_WORKSPACE/out/clang-kleaf-metadata.tar.gz" \
-              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${CLANG_METADATA_REVISION}/kleaf.tar.gz"
-            tar xzf "$GITHUB_WORKSPACE/out/clang-kleaf-metadata.tar.gz" \
-              -C "$CLANG_ROOT/kleaf"
-            rm "$GITHUB_WORKSPACE/out/clang-kleaf-metadata.tar.gz"
-          fi
-          CLANG_PACKAGE="$CLANG_ROOT/clang-${CLANG_VERSION}"
-          mkdir -p "$CLANG_PACKAGE"
-          if [ ! -x "$CLANG_PACKAGE/bin/llvm-strings" ]; then
-            curl -fL --retry 5 --retry-delay 10 \
-              -o "$GITHUB_WORKSPACE/out/clang-${CLANG_VERSION}.tar.gz" \
-              "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${CLANG_METADATA_REVISION}/clang-${CLANG_VERSION}.tar.gz"
-            tar xzf "$GITHUB_WORKSPACE/out/clang-${CLANG_VERSION}.tar.gz" -C "$CLANG_PACKAGE"
-            rm "$GITHUB_WORKSPACE/out/clang-${CLANG_VERSION}.tar.gz"
-          else
-            echo "Reusing cached KLEAF Clang $CLANG_VERSION"
-          fi
-          test -x "$CLANG_PACKAGE/bin/llvm-strings"
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/jdk/jdk11" \
-            https://android.googlesource.com/platform/prebuilts/jdk/jdk11 \
-            559b6c1784e6f579a2212eed78bd053474005fe1
-
-          # Samsung's source snapshot omits the local projects required by its
-          # Android 15/6.6 legacy WORKSPACE.
-          fetch_project \
-            "$SOURCE_ROOT/build/bazel_common_rules" \
-            https://android.googlesource.com/platform/build/bazel_common_rules \
-            main-kernel-build-2024
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/ndk-r26" \
-            https://android.googlesource.com/toolchain/prebuilts/ndk/r26 \
-            main-kernel-build-2024
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/clang-tools" \
-            https://android.googlesource.com/platform/prebuilts/clang-tools \
-            main-kernel-build-2024
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/rust" \
-            https://android.googlesource.com/platform/prebuilts/rust \
-            main-kernel-build-2024
-          # Match the Android 15 Clang metadata's exported GCC labels.
-          fetch_project \
-            "$KERNEL_ROOT/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" \
-            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
-            aea623839d924ad9457443695cc0db1bb898f002
-          # This Kleaf platform package is missing from Samsung's snapshot,
-          # but the pinned clang toolchain requires its libc constraints.
-          KLEAF_BUILD_REVISION=9ba1a0330fcf4b05096379b4578a9b5c9e52a06a
-          fetch_project \
-            "$GITHUB_WORKSPACE/out/kleaf-kernel-build" \
-            https://android.googlesource.com/kernel/build \
-            "$KLEAF_BUILD_REVISION"
-          git -C "$GITHUB_WORKSPACE/out/kleaf-kernel-build" show \
-            "$KLEAF_BUILD_REVISION:kleaf/platforms/libc/BUILD.bazel" \
-            > "$GITHUB_WORKSPACE/out/kleaf-libc.BUILD.bazel"
-          install -D \
-            "$GITHUB_WORKSPACE/out/kleaf-libc.BUILD.bazel" \
-            "$KERNEL_ROOT/build/kernel/kleaf/platforms/libc/BUILD.bazel"
-          fetch_project \
-            "$SOURCE_ROOT/external/bazel-skylib" \
-            https://android.googlesource.com/platform/external/bazel-skylib \
-            2e592d3431c684627439f6a7187b7f8b6e10d673
-          fetch_project \
-            "$SOURCE_ROOT/external/bazelbuild-rules_license" \
-            https://android.googlesource.com/platform/external/bazelbuild-rules_license \
-            f578df4fd057ffe2023728444759535685631548
-          # Match Android 15's legacy WORKSPACE-compatible rules_python.
-          fetch_project \
-            "$SOURCE_ROOT/external/bazelbuild-rules_python" \
-            https://android.googlesource.com/platform/external/bazelbuild-rules_python \
-            3ce389b00f1fcc8543501959403df8e761093465
-          fetch_project \
-            "$SOURCE_ROOT/external/bazelbuild-rules_rust" \
-            https://android.googlesource.com/platform/external/bazelbuild-rules_rust \
-            829e53ea17768f68c7cc8a6b7574ff151e0d9b45
-          fetch_project \
-            "$SOURCE_ROOT/external/bazelbuild-rules_cc" \
-            https://android.googlesource.com/platform/external/bazelbuild-rules_cc \
-            main-kernel-build-2024
-          fetch_project \
-            "$SOURCE_ROOT/external/bazelbuild-rules_pkg" \
-            https://android.googlesource.com/platform/external/bazelbuild-rules_pkg \
-            main-kernel-build-2024
-          fetch_project \
-            "$SOURCE_ROOT/external/python/absl-py" \
-            https://android.googlesource.com/platform/external/python/absl-py \
-            main-kernel-build-2024
-          fetch_project \
-            "$SOURCE_ROOT/external/libcap" \
-            https://android.googlesource.com/platform/external/libcap \
-            main-kernel-build-2024
-          fetch_project \
-            "$SOURCE_ROOT/external/libcap-ng" \
-            https://android.googlesource.com/platform/external/libcap-ng \
-            main-kernel-build-2024
-          fetch_project \
-            "$KERNEL_ROOT/external/zopfli" \
-            https://android.googlesource.com/platform/external/zopfli \
-            main-kernel-build-2024
-          fetch_project \
-            "$KERNEL_ROOT/external/pigz" \
-            https://android.googlesource.com/platform/external/pigz \
-            main-kernel-build-2024
-
-          PYTHON3="$KERNEL_ROOT/prebuilts/build-tools/path/linux-x86/python3"
-          PYTHON3_TARGET="$KERNEL_ROOT/prebuilts/build-tools/linux-x86/bin/py3-cmd"
-          if [[ ! -x "$PYTHON3" ]]; then
-            echo "KLEAF Python launcher diagnostic:"
-            ls -ld "$PYTHON3" "$PYTHON3_TARGET" || true
-            if [[ -f "$PYTHON3_TARGET" ]]; then
-              install -D -m 0755 "$PYTHON3_TARGET" "$PYTHON3"
-              echo "Restored the pinned build-tools Python launcher at $PYTHON3"
-            else
-              SYSTEM_PYTHON3="$(command -v python3)"
-              [[ -x "$SYSTEM_PYTHON3" ]] || {
-                echo "No executable Python 3 is available for Kleaf" >&2
-                exit 1
-              }
-              install -D -m 0755 "$SYSTEM_PYTHON3" "$PYTHON3"
-              echo "Using the runner Python 3 at $PYTHON3"
-            fi
-          fi
-          [[ -x "$PYTHON3" ]] || {
-            echo "Missing executable required by Kleaf: $PYTHON3" >&2
-            exit 1
-          }
-          [[ -x "$BAZEL_BINARY" && -x "$BAZEL_SOURCE" && -x "$BAZEL_LINK" ]] || {
-            ls -ld "$BAZEL_SOURCE" "$BAZEL_BINARY" "$BAZEL_LINK" || true
-            readlink -f "$BAZEL_SOURCE" "$BAZEL_LINK" || true
-            echo "Missing executable required by Kleaf: $BAZEL_SOURCE -> $BAZEL_LINK" >&2
-            exit 1
-          }
-          [[ -f "$CLANG_METADATA" ]] || {
-            echo "Missing Kleaf Clang toolchain metadata: $CLANG_METADATA" >&2
-            exit 1
-          }
-          "$PYTHON3" --version
-          "$BAZEL_LINK" --version
-          echo "KLEAF dependency cache hit: ${{ steps.kleaf-tools-cache.outputs.cache-hit || 'false' }}"
-          du -sh \
-            "$KERNEL_ROOT/prebuilts" "$KERNEL_ROOT/external" \
-            "$SOURCE_ROOT/build/bazel_common_rules" "$SOURCE_ROOT/external" \
-            "$GITHUB_WORKSPACE/out/kleaf-kernel-build" 2>/dev/null || true
-          bash scripts/record_build_stage.sh "KLEAF/Bazel toolchain and dependency preparation" "$(($(date +%s) - stage_started))"
-
-      - name: Start Samsung KLEAF dependency-cache save timer
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        run: echo "KLEAF_TOOLS_CACHE_SAVE_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
-
-      - name: Save Samsung KLEAF dependency cache
-        if: ${{ matrix.kernel_source == '6.6.127' && steps.kleaf-tools-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            out/samsung_a146u_kernel_source/kernel/prebuilts
-            out/samsung_a146u_kernel_source/kernel/external
-            out/samsung_a146u_kernel_source/build/bazel_common_rules
-            out/samsung_a146u_kernel_source/external
-            out/kleaf-kernel-build
-          key: ${{ steps.cache-key.outputs.tool_key }}
-
-      - name: Record Samsung KLEAF dependency-cache save time
-        if: ${{ matrix.kernel_source == '6.6.127' }}
-        run: |
-          BUILD_TIMINGS_FILE="$GITHUB_WORKSPACE/out/logs/build-stages.tsv" \
-            bash scripts/record_build_stage.sh "KLEAF dependency-cache save" \
-              "$(($(date +%s) - KLEAF_TOOLS_CACHE_SAVE_STARTED_AT))"
-
       - name: Report build-cache status
         run: |
           mkdir -p out/logs
-          if [ "$KERNEL_SOURCE" = "6.6.89" ]; then
-            {
-              echo "Compiler cache hit: ${{ steps.regular-build-cache.outputs.cache-hit || 'false' }}"
-              du -sh out/ccache 2>/dev/null || true
-            } | tee out/logs/cache-status.txt
-          else
-            {
-              echo "KLEAF output-base exact cache hit: ${{ steps.kleaf-build-cache.outputs.cache-hit || 'false' }}"
-              echo "Bazel action-cache exact hit: ${{ steps.bazel-action-cache.outputs.cache-hit || 'false' }}"
-              echo "Bazel action-cache matched key: ${{ steps.bazel-action-cache.outputs.cache-matched-key || 'none' }}"
-              echo "Bazel repository cache is content-addressed by Bazel download checksums."
-              echo "KLEAF dependency cache hit: ${{ steps.kleaf-tools-cache.outputs.cache-hit || 'false' }}"
-              echo "Runner CPUs: $(nproc)"
-              awk '/MemTotal/ {printf "Runner memory: %.1f GiB\n", $2 / 1048576}' /proc/meminfo
-              du -sh \
-                out/samsung_a146u_kernel_source/out/target/product/a14xm/obj/KLEAF_OBJ/bazel \
-                out/bazel-disk-cache \
-                out/bazel-repository-cache \
-                out/samsung_a146u_kernel_source/kernel/prebuilts 2>/dev/null || true
-            } | tee out/logs/cache-status.txt
-          fi
+          {
+            echo "Compiler cache hit: ${{ steps.regular-build-cache.outputs.cache-hit || 'false' }}"
+            du -sh out/ccache 2>/dev/null || true
+          } | tee out/logs/cache-status.txt
 
       - name: Restore SUSFS source cache
         id: susfs-cache
@@ -663,55 +357,42 @@ jobs:
           bash -n scripts/resolve_manager_version.sh
           bash -n scripts/generate_optional_features_config.sh
           bash -n scripts/verify_optional_features_config.sh
-          bash -n scripts/build_samsung_kleaf.sh
-          bash -n scripts/validate_6_6_127_root.sh
           bash -n scripts/finasu_manager_identity.sh
           bash -n scripts/check_manager_init_registration.sh
           bash -n scripts/verify_finasu_manager_apk.sh
           bash -n scripts/verify_root_artifact.sh
-          bash -n scripts/fetch_kleaf_project.sh
           bash -n scripts/susfs/ensure_finasu_fuse_dirent.sh
           bash -n scripts/susfs/prepare_susfs.sh
           python3 -m py_compile \
-            scripts/compare_kernel_configs.py scripts/compare_build_timing.py \
-            scripts/fetch_build_timing_baseline.py scripts/tests/test_config_comparison.py \
+            scripts/compare_build_timing.py scripts/fetch_build_timing_baseline.py \
             scripts/tests/test_build_timing.py
           bash -n scripts/kernel_identity.sh
           bash -n scripts/resolve_anykernel_filename.sh
-          bash -n scripts/tests/test_samsung_kleaf_outputs.sh
-          bash -n scripts/tests/test_6_6_127_root_validation.sh
           bash -n scripts/tests/test_next_version_resolution.sh
           bash -n scripts/tests/test_root_artifact_audit.sh
           bash -n scripts/tests/test_finasu_susfs_fuse_dirent.sh
           bash -n scripts/tests/test_kernel_identity.sh
-          bash -n scripts/tests/test_kleaf_workspace_manifest.sh
           bash -n scripts/tests/test_anykernel_filenames.sh
           bash -n scripts/tests/test_source_matrix.sh
           bash -n scripts/tests/test_optional_features.sh
           bash -n scripts/tests/test_droidspaces_patch.sh
-          bash -n scripts/tests/test_fetch_kleaf_project.sh
           python3 scripts/tests/test_build_timing.py
           bash scripts/tests/test_optional_features.sh
-          python3 scripts/tests/test_config_comparison.py
           bash scripts/tests/test_droidspaces_patch.sh
-          bash scripts/tests/test_samsung_kleaf_outputs.sh
-          bash scripts/tests/test_6_6_127_root_validation.sh
           bash scripts/tests/test_next_version_resolution.sh
           bash scripts/tests/test_root_artifact_audit.sh
           bash scripts/tests/test_finasu_susfs_fuse_dirent.sh
           bash scripts/tests/test_kernel_identity.sh
-          bash scripts/tests/test_kleaf_workspace_manifest.sh
           bash scripts/tests/test_anykernel_filenames.sh
           bash scripts/tests/test_source_matrix.sh
-          bash scripts/tests/test_fetch_kleaf_project.sh
 
       - name: Validate and generate optional feature configuration
         shell: bash
         env:
           KSU: ${{ matrix.ksu }}
           KERNEL_SOURCE: ${{ matrix.kernel_source }}
-          KERNEL_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel-6.6', github.workspace) || format('{0}/kernel-6.6', github.workspace) }}
-          DM_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel/kernel_device_modules-6.6', github.workspace) || format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
+          KERNEL_DIR: ${{ format('{0}/kernel-6.6', github.workspace) }}
+          DM_DIR: ${{ format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
           LTO_MODE: ${{ inputs.lto_mode && 'thin' || 'default' }}
           MEMORY_PROFILE: ${{ inputs.memory_profile && 'expanded' || 'default' }}
           STORAGE_PROFILE: ${{ inputs.storage_profile && 'expanded' || 'default' }}
@@ -732,11 +413,8 @@ jobs:
           KERNEL_SOURCE: ${{ matrix.kernel_source }}
           CCACHE_DIR: ${{ github.workspace }}/out/ccache
           CCACHE_COMPILERCHECK: content
-          BAZEL_DISK_CACHE: ${{ github.workspace }}/out/bazel-disk-cache
-          BAZEL_REPOSITORY_CACHE: ${{ github.workspace }}/out/bazel-repository-cache
-          SAMSUNG_SOURCE_DIR: ${{ github.workspace }}/out/samsung_a146u_kernel_source
-          KERNEL_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel-6.6', github.workspace) || format('{0}/kernel-6.6', github.workspace) }}
-          DM_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel/kernel_device_modules-6.6', github.workspace) || format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
+          KERNEL_DIR: ${{ format('{0}/kernel-6.6', github.workspace) }}
+          DM_DIR: ${{ format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
           KSU_REF: ${{ inputs.ksu_ref }}
           FINASU_REF: ${{ inputs.finasu_ref }}
           KAZESU_REF: ${{ inputs.kazesu_ref }}
@@ -770,11 +448,7 @@ jobs:
           [ -n "$KAZESU_REF" ] || unset KAZESU_REF
           [ -n "$BAKASU_REF" ] || unset BAKASU_REF
           
-          if [ "$KERNEL_SOURCE" = "6.6.89" ]; then
-            export CLANG_DIR="$HOME/clang"
-          else
-            unset CLANG_DIR
-          fi
+          export CLANG_DIR="$HOME/clang"
 
           ./scripts/build_ksu.sh 2>&1 | tee out/logs/build.log
 
@@ -806,7 +480,7 @@ jobs:
         if: ${{ inputs.config_only }}
         shell: bash
         env:
-          KERNEL_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel-6.6', github.workspace) || format('{0}/kernel-6.6', github.workspace) }}
+          KERNEL_DIR: ${{ format('{0}/kernel-6.6', github.workspace) }}
           SUSFS_ENABLED: ${{ inputs.susfs && contains(fromJSON('["next","finasu","sukisu","bakasu"]'), matrix.ksu) && '1' || '0' }}
         run: |
           set -euo pipefail
@@ -818,8 +492,8 @@ jobs:
         shell: bash
         env:
           KERNEL_SOURCE: ${{ matrix.kernel_source }}
-          KERNEL_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel-6.6', github.workspace) || format('{0}/kernel-6.6', github.workspace) }}        
-          DM_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel/kernel_device_modules-6.6', github.workspace) || format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
+          KERNEL_DIR: ${{ format('{0}/kernel-6.6', github.workspace) }}
+          DM_DIR: ${{ format('{0}/kernel/kernel_device_modules-6.6', github.workspace) }}
         run: |
           set -euo pipefail
 
@@ -867,7 +541,7 @@ jobs:
             printf 'Source\tPSI\tUCLAMP_TASK\tMEMCG\tCPU_FREQ_DEFAULT_GOV_SCHEDUTIL\tSCHEDSTATS\tLRU_GEN\tZRAM\tZSMALLOC\tZRAM_WRITEBACK\tMTK_GPU_MT6833_SUPPORT\tMTK_LEGACY_THERMAL\n'
             config_sources=(
               "Generated config|out/dist/kernel.config"
-              "KLEAF base defconfig|$DM_DIR/arch/arm64/configs/mediatek-bazel_defconfig"
+              "MediaTek device defconfig|$DM_DIR/arch/arm64/configs/mediatek-bazel_defconfig"
               "A14 reference defconfig|$DM_DIR/arch/arm64/configs/a14xm_defconfig"
               "Checked-in source .config|$DM_DIR/.config"
               "MT6833 overlay|$DM_DIR/kernel/configs/mt6833_overlay.config"
@@ -884,41 +558,16 @@ jobs:
               printf '\n'
             done
             echo
-            echo "The source .config is informational only; release settings come from the selected KLEAF base and overlays."
+            echo "The source .config is informational only; release settings come from the selected base and overlays."
             echo "==================================="
           } | tee out/dist/config-only-report.txt
           
-      - name: Stage final configuration-only output
-        if: ${{ inputs.config_only }}
-        env:
-          KERNEL_SOURCE: ${{ matrix.kernel_source }}
-          ROOT_MANAGER: ${{ matrix.ksu }}
-        run: |
-          set -euo pipefail
-          cmp -s out/dist/kernel.config out/obj/.config || {
-            echo "Final kernel.config differs from the Kconfig .config output" >&2
-            exit 1
-          }
-          STAGE="out/config-audit-stage/$KERNEL_SOURCE/$ROOT_MANAGER"
-          mkdir -p "$STAGE"
-          cp out/dist/kernel.config "$STAGE/kernel.config"
-          cp out/dist/config-only-report.txt "$STAGE/config-report.txt"
-
-      - name: Upload configuration-only matrix input
-        if: ${{ success() && inputs.config_only }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: MAJESTY-CONFIG-INPUT-${{ matrix.kernel_source }}-${{ matrix.ksu }}
-          path: out/config-audit-stage
-          if-no-files-found: error
-          retention-days: 1
-
       - name: Resolve root manager version and filename
         if: ${{ !inputs.config_only }}
         shell: bash
         env:
           KERNEL_SOURCE: ${{ matrix.kernel_source }}
-          KERNEL_DIR: ${{ matrix.kernel_source == '6.6.127' && format('{0}/out/samsung_a146u_kernel_source/kernel-6.6', github.workspace) || format('{0}/kernel-6.6', github.workspace) }}
+          KERNEL_DIR: ${{ format('{0}/kernel-6.6', github.workspace) }}
           KERNEL_SOURCE_COMMIT: ${{ steps.cache-key.outputs.source_sha }}
           GENERATE_MANIFEST: ${{ inputs.generate_manifest && '1' || '0' }}
         run: |
@@ -952,20 +601,10 @@ jobs:
           test -n "$ROOT_VERSION"
           test -n "$ROOT_COMMIT"
           test -n "${KREL:-}"
-          if [[ "$KERNEL_SOURCE" == "6.6.127" ]]; then
-            test "$ROOT_VERSION" = "$(cat out/dist/root-manager-version.txt)"
-            test "$ROOT_COMMIT" = "$(cat out/dist/root-manager-commit.txt)"
-          fi
 
           case "$KSU" in
             next) ROOT_SOURCE_DIR="$KERNEL_DIR/KernelSU-Next" ;;
-            finasu)
-              if [[ "$KERNEL_SOURCE" == "6.6.127" ]]; then
-                ROOT_SOURCE_DIR="$KERNEL_DIR/FinaSU"
-              else
-                ROOT_SOURCE_DIR="$GITHUB_WORKSPACE/FinaSU"
-              fi
-              ;;
+            finasu) ROOT_SOURCE_DIR="$GITHUB_WORKSPACE/FinaSU" ;;
             sukisu) ROOT_SOURCE_DIR="$KERNEL_DIR/SukiSU-Nova" ;;
             kazesu) ROOT_SOURCE_DIR="$KERNEL_DIR/KernelSU" ;;
             bakasu) ROOT_SOURCE_DIR="$KERNEL_DIR/BakaSU" ;;
@@ -1084,9 +723,7 @@ jobs:
           test -s "out/dist/${AK3_FILENAME}"
           unzip -t "out/dist/${AK3_FILENAME}"
           unzip -p "out/dist/${AK3_FILENAME}" Image | cmp - out/dist/Image
-          if [[ "$KERNEL_SOURCE" == "6.6.127" ]]; then
-            unzip -p "out/dist/${AK3_FILENAME}" anykernel.sh | cmp - scripts/anykernel/anykernel.sh
-          fi
+          unzip -p "out/dist/${AK3_FILENAME}" anykernel.sh | cmp - scripts/anykernel/anykernel.sh
 
           echo "Flashable package created:"
           ls -lh "out/dist/${AK3_FILENAME}"
@@ -1104,12 +741,7 @@ jobs:
           AK3_FILENAME: ${{ env.AK3_FILENAME }}
         run: |
           set -euo pipefail
-          if [[ "$KERNEL_SOURCE" == "6.6.127" ]]; then
-            VMLINUX="$(find -L out/samsung_a146u_kernel_source/out/target/product/a14xm/obj/KLEAF_OBJ \
-              -type f -name vmlinux -print -quit)"
-          else
-            VMLINUX="$GITHUB_WORKSPACE/out/obj/vmlinux"
-          fi
+          VMLINUX="$GITHUB_WORKSPACE/out/obj/vmlinux"
           [[ -n "$VMLINUX" && -s "$VMLINUX" ]]
           bash scripts/verify_root_artifact.sh \
             "$KSU" "$KERNEL_SOURCE" "$KERNEL_SOURCE_COMMIT" "$KERNEL_RELEASE" \
@@ -1145,13 +777,6 @@ jobs:
 
           ./scripts/repack_boot.sh "$f" out/dist/Image out/dist
 
-      - name: Record 6.6.127 build duration through packaging
-        if: ${{ !inputs.config_only && matrix.kernel_source == '6.6.127' }}
-        run: |
-          BUILD_TIMINGS_FILE="$GITHUB_WORKSPACE/out/logs/build-stages.tsv" \
-            bash scripts/record_build_stage.sh "Build pipeline through packaging" \
-              "$(($(date +%s) - BUILD_STARTED_AT))"
-
       - name: Upload flashable AnyKernel ZIP directly
         if: ${{ success() && !inputs.config_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1171,49 +796,11 @@ jobs:
           compression-level: 0
 
       - name: Save regular-kernel compiler cache
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.89' && steps.regular-build-cache.outputs.cache-hit != 'true' }}
+        if: ${{ success() && !inputs.config_only && steps.regular-build-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: out/ccache
           key: ${{ steps.cache-key.outputs.build_key }}
-
-      - name: Start KLEAF cache-save timer
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.127' }}
-        run: echo "KLEAF_CACHE_SAVE_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
-
-      - name: Save KLEAF build cache
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.127' && steps.kleaf-build-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: out/samsung_a146u_kernel_source/out/target/product/a14xm/obj/KLEAF_OBJ/bazel
-          key: ${{ steps.cache-key.outputs.build_key }}
-
-      - name: Save Bazel action cache
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.127' && steps.bazel-action-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            out/bazel-disk-cache
-            out/bazel-repository-cache
-          key: ${{ steps.cache-key.outputs.bazel_cas_key }}
-
-      - name: Record 6.6.127 build-cache save time
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.127' }}
-        run: |
-          BUILD_TIMINGS_FILE="$GITHUB_WORKSPACE/out/logs/build-stages.tsv" \
-            bash scripts/record_build_stage.sh "Build-cache save" \
-              "$(($(date +%s) - KLEAF_CACHE_SAVE_STARTED_AT))"
-
-      - name: Fetch previous successful build timing baseline
-        if: ${{ success() && !inputs.config_only && matrix.kernel_source == '6.6.127' }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          KERNEL_SOURCE: ${{ matrix.kernel_source }}
-          ROOT_MANAGER: ${{ matrix.ksu }}
-        run: |
-          python3 scripts/fetch_build_timing_baseline.py \
-            out/logs/baseline-build-stages.tsv \
-            out/logs/baseline-status.txt
 
       - name: Report total build timing
         if: ${{ always() && inputs.config_only }}
@@ -1238,7 +825,7 @@ jobs:
             echo "- Mode: ${{ inputs.config_only && 'configuration only' || 'full build' }}"
             echo "- Total job duration: ${total_seconds}s"
             echo "- Cache state and runner resources: \`out/logs/cache-status.txt\`"
-            echo "- Stage records are in \`out/logs/build-stages.tsv\`; nested KLEAF timings are not additive."
+            echo "- Stage records are in \`out/logs/build-stages.tsv\`."
             echo "- The timing report is the initial baseline only after a successful full build; cache-hit labels alone do not demonstrate a speedup."
             echo
             if [ -s out/logs/baseline-status.txt ]; then
@@ -1269,9 +856,6 @@ jobs:
             echo "Stage timings (seconds):"
             cat out/logs/build-stages.tsv 2>/dev/null || true
             echo
-            echo "KLEAF/Bazel summaries:"
-            grep -E 'INFO: Elapsed time:|INFO: Build completed' out/logs/build.log 2>/dev/null || true
-            echo
             echo "Elapsed time through timing report: ${total_seconds}s"
           } > out/logs/build-timing-report.txt
 
@@ -1288,42 +872,6 @@ jobs:
             out/logs/baseline-comparison.md
           if-no-files-found: warn
           retention-days: 90
-
-  config-audit:
-    name: Compare both kernel configurations
-
-    needs: build
-
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.config_only }}
-
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 1
-
-      - name: Download configuration-only matrix inputs
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: MAJESTY-CONFIG-INPUT-*
-          path: out/config-audit-inputs
-
-      - name: Compare final configurations and create archive
-        run: |
-          set -euo pipefail
-          python3 scripts/compare_kernel_configs.py \
-            out/config-audit-inputs out/config-audit
-          cat out/config-audit/comparison/summary.txt
-
-      - name: Upload combined configuration audit
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: MAJESTY-CONFIG-AUDIT
-          path: out/config-audit/MAJESTY-CONFIG-AUDIT.zip
-          if-no-files-found: error
-          compression-level: 0
 
   publish:
     name: Publish GitHub Release
@@ -1378,11 +926,11 @@ jobs:
             exit 1
           fi
 
-          case "$RELEASE_KERNEL_SOURCE" in
-            Both) kernel_count=2 ;;
-            6.6.89|6.6.127) kernel_count=1 ;;
-            *) echo "::error::Unknown requested kernel target: $RELEASE_KERNEL_SOURCE"; exit 1 ;;
-          esac
+          [[ "$RELEASE_KERNEL_SOURCE" == "6.6.89" ]] || {
+            echo "::error::Unsupported kernel source: $RELEASE_KERNEL_SOURCE"
+            exit 1
+          }
+          kernel_count=1
           case "$RELEASE_ROOT_MANAGER" in
             all) manager_count=5 ;;
             ksun|finasu|sukisu|kazesu|bakasu|none) manager_count=1 ;;
