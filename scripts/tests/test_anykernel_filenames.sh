@@ -15,9 +15,7 @@ grep -Fq 'unzip -p "out/dist/${AK3_FILENAME}" Image | cmp - out/dist/Image' <<< 
 grep -Fq 'unzip -p "out/dist/${AK3_FILENAME}" anykernel.sh | cmp - scripts/anykernel/anykernel.sh' \
     <<< "$PACKAGE_STEP"
 
-for release in \
-    6.6.89-A146PXXSMEZK1-dirty-MAJESTY \
-    6.6.127-A146PXXSMEZK1-dirty-MAJESTY; do
+for release in 6.6.89-A146PXXSMEZK1-dirty-MAJESTY; do
 
     KERNEL_VERSION="${release%%-*}"
 
@@ -50,9 +48,9 @@ for release in \
     done
 done
 
-[[ "$COUNT" -eq 10 ]]
+[[ "$COUNT" -eq 5 ]]
 
-for source in 6.6.89 6.6.127; do
+for source in 6.6.89; do
     package_dir="$TMP_DIR/$source"
     image="$TMP_DIR/Image-$source"
     package="$TMP_DIR/SM-A146P-$source.zip"
@@ -67,10 +65,7 @@ for source in 6.6.89 6.6.127; do
     KERNEL_SOURCE="$source" bash -euo pipefail -c '
         unzip -t "$1" >/dev/null
         unzip -p "$1" Image | cmp - "$2"
-        if [[ "$KERNEL_SOURCE" == "6.6.127" ]]; then
-            unzip -p "$1" anykernel.sh | cmp - "$3"
-        fi
-    ' bash "$package" "$image" "$ROOT/scripts/anykernel/anykernel.sh"
+    ' bash "$package" "$image"
 done
 
 if bash "$ROOT/scripts/resolve_anykernel_filename.sh" \
@@ -79,4 +74,4 @@ if bash "$ROOT/scripts/resolve_anykernel_filename.sh" \
     exit 1
 fi
 
-echo "Ten source-specific AnyKernel filenames passed"
+echo "Five 6.6.89 AnyKernel filenames passed"

@@ -1,13 +1,9 @@
 # Optional kernel features
 
-The workflow supports two source/build combinations: the checked-in Linux
-6.6.89 Android Common Kernel tree using its existing Make pipeline, and the
-Samsung Linux 6.6.127 tree using its `a14xm` / MT6833 KLEAF build. The Samsung
-path uses the repository's `gen_build_config.py` and device-modules `build.sh`
-entrypoints; it does not invoke the ACK Make build pipeline. Shared feature
-fragments are passed into KLEAF as a final device config overlay. `default`
-profile values add no profile fragment and preserve the selected source's
-configuration. The required ZRAM configuration is fixed for both targets:
+The workflow builds the checked-in Linux 6.6.89 Android Common Kernel tree
+using its existing Make pipeline. `default` profile values add no profile
+fragment and preserve the source configuration. The required ZRAM
+configuration is fixed:
 `CONFIG_ZRAM=y`, `CONFIG_ZSMALLOC=y`, and `CONFIG_ZRAM_WRITEBACK=y`.
 The optional fragment is merged after the existing root-manager, device, SUSFS,
 and performance fragments; `olddefconfig` resolves dependencies, and the build
@@ -17,7 +13,7 @@ fails if a selected supported feature does not survive in the final `.config`.
 
 | Input | Default | Effect and dependencies |
 | --- | --- | --- |
-| `kernel_source` | `6.6.89` | `6.6.89` selects the checked-in ACK source and Make pipeline. `6.6.127` clones the Samsung source and uses native KLEAF/Bazel targets for the `a14xm` project. |
+| `kernel_source` | `6.6.89` | Selects the checked-in ACK source and Make pipeline. |
 | `ksu` (existing) | `finasu` | Selects one root manager. `ksun` maps to the existing KernelSU-Next build; `all` builds separate manager matrix entries. Root managers are not combined. |
 | `susfs` | `true` | Runs the existing SUSFS source integration and config fragment for compatible managers. Requires the manager-specific integration in `scripts/susfs/prepare_susfs.sh`; KazeSU does not support this integration and logs a warning while skipping it. BakaSU's checked-in integration requires SUSFS, so disabling SUSFS with BakaSU is rejected. |
 | `droidspaces` | `false` | Applies the Android 15 6.6-compatible `fix_sysvipc_kabi_6_7_8.patch` for SYSVIPC ABI padding, then enables SYSVIPC, POSIX message queues, IPC/PID/user namespaces, devtmpfs, relevant netfilter matches/targets, IP-SET and IP-SET hash sets. The patch is fetched from WildKernels' kernel patch repository and must apply cleanly before configuration continues. |
@@ -28,18 +24,13 @@ fails if a selected supported feature does not survive in the final `.config`.
 | `storage_profile` | `default` | `expanded` enables MQ-Deadline, Kyber, BFQ, and NTFS3. Scheduler symbols are from `block/Kconfig.iosched`; NTFS3 is the in-tree `fs/ntfs3` driver. Existing EXT4/F2FS/EROFS/FUSE configurations remain unchanged. |
 | `network_profile` | `default` | `expanded` enables the in-tree BBR (v1), CUBIC, and Westwood congestion-control implementations. It does not claim BBRv3 support. |
 | `debugging_profile` | `default` | `expanded` enables Ftrace, the function tracer, Kprobe events, and kallsyms. Kprobes remain enabled as required by existing root-manager integrations. Tracing can add overhead. |
-| ZRAM configuration | Fixed | Both targets require built-in ZRAM, ZSMALLOC, and ZRAM writeback. Kconfig requires ZRAM dependencies, ZRAM selects ZSMALLOC, and writeback depends on ZRAM. Runtime writeback still needs a backing device configured by userspace. |
+| ZRAM configuration | Fixed | The target requires built-in ZRAM, ZSMALLOC, and ZRAM writeback. Kconfig requires ZRAM dependencies, ZRAM selects ZSMALLOC, and writeback depends on ZRAM. Runtime writeback still needs a backing device configured by userspace. |
 | `ipv6_nat_ipset` | `false` | Enables `IPV6`, `IP6_NF_NAT`, and `IP_SET` together, built in. When false, IPv6 NAT and IP-SET are explicitly disabled; existing IPv4 NAT is not changed. |
 | `ttl_support` | `false` | Enables the in-tree IPv4 `IP_NF_TARGET_TTL` and IPv6 `NETFILTER_XT_TARGET_HL` targets. This is configuration support only; userspace firewall rules are still required. |
 
-Configuration-only mode always processes both kernel targets, independent of
-the `kernel_source` selection. It completes Kconfig processing, validates each
-actual final `.config`, and uploads one `MAJESTY-CONFIG-AUDIT.zip` containing
-both configurations, per-target reports, and a symbol-by-symbol comparison.
-For 6.6.127 it builds KLEAF's kernel config target, including `olddefconfig`,
-without invoking the kernel compilation target. If multiple root managers are
-selected, the archive organizes each matching manager variant under both
-kernel-version directories.
+Configuration-only mode processes the selected root-manager flavor against
+the 6.6.89 source, completes Kconfig processing, and validates the final
+`.config` without compiling the kernel.
 
 ## Device settings and support limits
 

@@ -15,43 +15,26 @@ SUBLEVEL = $2
 EOF
 }
 
-write_makefile "$TMP_DIR/Makefile-89" 89
-write_makefile "$TMP_DIR/Makefile-127" 127
+write_makefile "$TMP_DIR/Makefile" 89
 
-[[ "$(kernel_source_validate_makefile 6.6.89 "$TMP_DIR/Makefile-89")" == 6.6.89 ]]
-[[ "$(kernel_source_validate_makefile 6.6.127 "$TMP_DIR/Makefile-127")" == 6.6.127 ]]
+[[ "$(kernel_source_validate_makefile 6.6.89 "$TMP_DIR/Makefile")" == 6.6.89 ]]
 
 RELEASE_89="6.6.89$(kernel_source_localversion 6.6.89)"
-RELEASE_127="6.6.127$(kernel_source_localversion 6.6.127)"
 [[ "$RELEASE_89" == 6.6.89-A146PXXSMEZK1-dirty-MAJESTY ]]
-[[ "$RELEASE_127" == 6.6.127-A146PXXSMEZK1-dirty-MAJESTY ]]
 
-KLEAF_OUT="$TMP_DIR/kleaf-out"
-mkdir -p "$KLEAF_OUT/include/config"
-printf 'CONFIG_LOCALVERSION=%s\n' \
-    "$(kernel_source_localversion 6.6.127)" > "$KLEAF_OUT/include/config/auto.conf"
-printf '# CONFIG_LOCALVERSION_AUTO is not set\n' \
-    >> "$KLEAF_OUT/include/config/auto.conf"
-: > "$KLEAF_OUT/localversion"
-NATIVE_RELEASE="$(
-    cd "$KLEAF_OUT"
-    KERNELVERSION=6.6.127 LOCALVERSION= \
-        "$ROOT/kernel-6.6/scripts/setlocalversion" "$ROOT/kernel-6.6"
-)"
-[[ "$NATIVE_RELEASE" == "$RELEASE_127" ]]
-
-if kernel_source_validate_makefile 6.6.89 "$TMP_DIR/Makefile-127" >/dev/null 2>&1; then
+write_makefile "$TMP_DIR/Makefile-other" 90
+if kernel_source_validate_makefile 6.6.89 "$TMP_DIR/Makefile-other" >/dev/null 2>&1; then
     echo "Mismatched kernel source version was accepted" >&2
     exit 1
 fi
-if kernel_source_expected_version 6.6.128 >/dev/null 2>&1; then
+if kernel_source_expected_version unsupported >/dev/null 2>&1; then
     echo "Unsupported kernel source was accepted" >&2
     exit 1
 fi
-if KERNEL_SOURCE=6.6.89 KERNEL_VERSION=6.6.127 \
+if KERNEL_SOURCE=unsupported KERNEL_VERSION=unsupported \
     bash "$ROOT/scripts/build_ksu.sh" >/dev/null 2>&1; then
-    echo "A 6.6.127 version was accepted for a 6.6.89 build" >&2
+    echo "An unsupported kernel source was accepted" >&2
     exit 1
 fi
 
-echo "Kernel source version and release identities passed"
+echo "The supported kernel source and release identity passed"

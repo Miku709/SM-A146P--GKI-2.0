@@ -7,7 +7,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 SOURCE="$TMP_DIR/SukiSU"
 DIST="$TMP_DIR/dist"
-PACKAGE="$DIST/SM-A146P-6.6.127-SUKISU-35204-test.zip"
+PACKAGE="$DIST/SM-A146P-6.6.89-SUKISU-35204-test.zip"
 mkdir -p "$SOURCE/kernel/core" "$DIST" "$TMP_DIR/package"
 cat > "$SOURCE/kernel/core/init.c" <<'C'
 int kernelsu_init(void)
@@ -64,7 +64,7 @@ cp "$ROOT/scripts/anykernel/anykernel.sh" "$TMP_DIR/package/anykernel.sh"
 )
 
 bash "$ROOT/scripts/verify_root_artifact.sh" \
-    sukisu 6.6.127 "$(printf 'a%.0s' {1..40})" 6.6.127-majesty \
+    sukisu 6.6.89 "$(printf 'a%.0s' {1..40})" 6.6.89-majesty \
     35204 "$FULL_VERSION" "$SOURCE" "$DIST/kernel.config" "$DIST/Image" \
     "$TMP_DIR/vmlinux" "$DIST/System.map" "$DIST/build.log" "$PACKAGE" \
     "$ROOT/scripts/anykernel/anykernel.sh" "$DIST/root-integration-audit.txt" \
@@ -73,5 +73,15 @@ grep -Fq 'ROOT INTEGRATION AUDIT: PASS' "$DIST/root-integration-audit.txt"
 grep -Fq 'device_initcall(kernelsu_init)' "$DIST/root-integration-audit.txt"
 grep -Fq 'Packaged Image matches compiled Image: PASS' \
     "$DIST/root-integration-audit.txt"
+
+if bash "$ROOT/scripts/verify_root_artifact.sh" \
+    sukisu unsupported "$(printf 'a%.0s' {1..40})" unsupported \
+    35204 "$FULL_VERSION" "$SOURCE" "$DIST/kernel.config" "$DIST/Image" \
+    "$TMP_DIR/vmlinux" "$DIST/System.map" "$DIST/build.log" "$PACKAGE" \
+    "$ROOT/scripts/anykernel/anykernel.sh" "$DIST/rejected-audit.txt" \
+    >/dev/null 2>&1; then
+    echo "Unsupported kernel source was accepted by root artifact validation" >&2
+    exit 1
+fi
 
 echo "Root artifact audit verified linked symbols, final Image, and AnyKernel ZIP"
